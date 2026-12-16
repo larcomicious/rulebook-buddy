@@ -1,0 +1,18 @@
+# Environment variables and secrets
+.env
+.env.*
+
+# Allow the example environment file
+!.env.example
+
+# .NET build artifacts
+**/bin/
+**/obj/
+
+# Node dependencies and build output
+**/node_modules/
+**/dist/
+
+# Local rulebook uploads
+data/rulebooks/*
+!data/rulebooks/.gitkeep
