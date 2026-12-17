@@ -7,6 +7,7 @@ using RulebookBuddy.Api.Data;
 using RulebookBuddy.Api.Models;
 using RulebookBuddy.Api.Models.Requests;
 using RulebookBuddy.Api.Services;
+using RulebookBuddy.Api.Configuration;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -25,6 +26,24 @@ builder.Services.AddScoped<PdfTextExtractionService>();
 
 // Register rulebook chunking service
 builder.Services.AddScoped<RulebookChunkingService>();
+
+// Register Ollama embedding service
+builder.Services.Configure<OllamaOptions>(
+    builder.Configuration.GetSection(OllamaOptions.SectionName)
+);
+builder.Services.AddHttpClient<IEmbeddingService, OllamaEmbeddingService>(
+    client =>
+    {
+        var baseUrl = builder.Configuration["Ollama:BaseUrl"]
+            ?? "http://localhost:11434";
+
+        client.BaseAddress = new Uri(
+            $"{baseUrl.TrimEnd('/')}/"
+        );
+
+        client.Timeout = TimeSpan.FromMinutes(2);
+    }
+);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -565,6 +584,25 @@ app.MapPost("/api/rulebooks/{id:guid}/process", async (
     }
 })
 .WithName("ProcessRulebook");
+
+// testing ollamma embedding generation
+app.MapPost("/api/embeddings/test", async (
+    [FromBody] string text,
+    IEmbeddingService embeddingService,
+    CancellationToken cancellationToken) =>
+{
+    var embedding = await embeddingService.GenerateEmbeddingAsync(
+        text,
+        cancellationToken
+    );
+
+    return Results.Ok(new
+    {
+        Dimensions = embedding.Length,
+        Preview = embedding.Take(5)
+    });
+})
+.WithName("TestEmbedding");
 
 
 var summaries = new[]
