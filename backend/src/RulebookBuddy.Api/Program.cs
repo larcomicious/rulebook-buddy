@@ -288,6 +288,78 @@ app.MapPost("/api/games/{gameId:guid}/rulebooks", async (
 .Accepts<IFormFile>("multipart/form-data")
 .DisableAntiforgery();
 
+// Download a specific rulebook PDF
+app.MapGet("/api/rulebooks/{id:guid}/download", async (
+    Guid id,
+    RulebookBuddyDbContext db,
+    RulebookStorageService storage,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    // Look up the rulebook metadata.
+    var rulebook = await db.Rulebooks
+        .AsNoTracking()
+        .Where(r => r.Id == id)
+        .Select(r => new
+        {
+            r.FileName,
+            r.FilePath
+        })
+        .FirstOrDefaultAsync(cancellationToken);
+
+    if (rulebook is null)
+    {
+        return Results.NotFound(
+            new { message = "Rulebook not found." }
+        );
+    }
+
+    // Resolve the stored relative path.
+    string physicalPath;
+
+    try
+    {
+        physicalPath = storage.GetPhysicalPath(rulebook.FilePath);
+    }
+    catch (ArgumentException ex)
+    {
+        logger.LogError(
+            ex,
+            "Invalid storage path for rulebook {RulebookId}",
+            id
+        );
+
+        return Results.Problem(
+            statusCode: StatusCodes.Status500InternalServerError,
+            title: "Invalid rulebook storage path."
+        );
+    }
+
+    // Check whether the PDF actually exists.
+    if (!File.Exists(physicalPath))
+    {
+        logger.LogWarning(
+            "Rulebook file not found for rulebook {RulebookId}",
+            id
+        );
+
+        return Results.NotFound(
+            new { message = "Stored rulebook file was not found." }
+        );
+    }
+
+    // Return the PDF as a downloadable file.
+    return Results.File(
+        physicalPath,
+        contentType: "application/pdf",
+        fileDownloadName: rulebook.FileName
+    );
+})
+.WithName("DownloadRulebook");
+
+
+
+
 var summaries = new[]
 {
     "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"

@@ -97,14 +97,15 @@ public class RulebookStorageService
         return $"rulebooks/{storedFileName}";
     }
 
-    public void Delete(string relativePath)
+    public string GetPhysicalPath(string relativePath)
     {
         const string expectedPrefix = "rulebooks/";
 
-        // Only allow deletion of files within the rulebooks directory.
-        if (!relativePath.StartsWith(
-            expectedPrefix,
-            StringComparison.OrdinalIgnoreCase))
+        // Validate the relative path.
+        if (string.IsNullOrWhiteSpace(relativePath) ||
+            !relativePath.StartsWith(
+                expectedPrefix,
+                StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException("Invalid storage path.");
         }
@@ -113,16 +114,23 @@ public class RulebookStorageService
 
         // Prevent directory traversal.
         if (string.IsNullOrWhiteSpace(fileName) ||
+            fileName.Contains('/') ||
+            fileName.Contains('\\') ||
             Path.GetFileName(fileName) != fileName)
         {
             throw new ArgumentException("Invalid storage filename.");
         }
 
-        var physicalPath = Path.Combine(
+        return Path.Combine(
             _storageRoot,
             "rulebooks",
             fileName
         );
+    }
+
+    public void Delete(string relativePath)
+    {
+        var physicalPath = GetPhysicalPath(relativePath);
 
         if (File.Exists(physicalPath))
         {
