@@ -16,3 +16,12 @@
 # Local rulebook uploads
 data/rulebooks/*
 !data/rulebooks/.gitkeep
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# OS-generated files
+.DS_Store
+Thumbs.db
