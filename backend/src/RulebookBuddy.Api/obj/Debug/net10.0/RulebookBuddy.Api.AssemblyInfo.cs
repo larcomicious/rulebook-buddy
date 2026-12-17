@@ -10,10 +10,11 @@
 using System;
 using System.Reflection;
 
+[assembly: Microsoft.Extensions.Configuration.UserSecrets.UserSecretsIdAttribute("313b7367-b9e8-4fba-9497-817a1c4c6210")]
 [assembly: System.Reflection.AssemblyCompanyAttribute("RulebookBuddy.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+1dd62a4a9a1e2bb5f968934ef5ff178311844770")]
 [assembly: System.Reflection.AssemblyProductAttribute("RulebookBuddy.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("RulebookBuddy.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
