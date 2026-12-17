@@ -13,6 +13,9 @@ public class Rulebook
 
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
 
-    // Navigation property
+    // Navigation properties
     public Game Game { get; set; } = null!;
+
+    public ICollection<RulebookChunk> Chunks { get; set; }
+        = new List<RulebookChunk>();
 }

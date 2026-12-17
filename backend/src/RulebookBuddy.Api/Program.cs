@@ -23,6 +23,9 @@ builder.Services.AddScoped<RulebookStorageService>();
 // Register PDF text extraction service
 builder.Services.AddScoped<PdfTextExtractionService>();
 
+// Register rulebook chunking service
+builder.Services.AddScoped<RulebookChunkingService>();
+
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
@@ -445,6 +448,123 @@ app.MapGet("/api/rulebooks/{id:guid}/extract", async (
 })
 .WithName("ExtractRulebookText");
 
+
+// Process a rulebook and save its extracted text chunks
+app.MapPost("/api/rulebooks/{id:guid}/process", async (
+    Guid id,
+    RulebookBuddyDbContext db,
+    RulebookStorageService storage,
+    PdfTextExtractionService extractionService,
+    RulebookChunkingService chunkingService,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    // Retrieve the rulebook.
+    var rulebook = await db.Rulebooks
+        .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+
+    if (rulebook is null)
+    {
+        return Results.NotFound(
+            new { message = "Rulebook not found." }
+        );
+    }
+
+    // Resolve the physical file path.
+    string physicalPath;
+
+    try
+    {
+        physicalPath = storage.GetPhysicalPath(rulebook.FilePath);
+    }
+    catch (ArgumentException ex)
+    {
+        logger.LogError(
+            ex,
+            "Invalid storage path for rulebook {RulebookId}",
+            id
+        );
+
+        return Results.Problem(
+            statusCode: StatusCodes.Status500InternalServerError,
+            title: "Invalid rulebook storage path."
+        );
+    }
+
+    if (!File.Exists(physicalPath))
+    {
+        return Results.NotFound(
+            new { message = "Stored rulebook file was not found." }
+        );
+    }
+
+    try
+    {
+        // Extract text from the PDF.
+        var extractedPages = extractionService.ExtractPages(physicalPath);
+
+        // Generate chunks from the extracted pages.
+        var generatedChunks = chunkingService.CreateChunks(extractedPages);
+
+        if (generatedChunks.Count == 0)
+        {
+            return Results.BadRequest(
+                new { message = "No extractable text was found in the rulebook." }
+            );
+        }
+
+        // Remove previously generated chunks.
+        var existingChunks = db.RulebookChunks
+            .Where(c => c.RulebookId == id);
+
+        db.RulebookChunks.RemoveRange(existingChunks);
+
+        // Create database entities from generated chunks.
+        var chunks = generatedChunks.Select(chunk => new RulebookChunk
+        {
+            Id = Guid.NewGuid(),
+            RulebookId = id,
+            Content = chunk.Content,
+            PageNumber = chunk.PageNumber,
+            ChunkIndex = chunk.ChunkIndex
+        });
+
+        db.RulebookChunks.AddRange(chunks);
+
+        // Persist the new chunks.
+        await db.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation(
+            "Processed rulebook {RulebookId}: {PageCount} pages, {ChunkCount} chunks",
+            id,
+            extractedPages.Count,
+            generatedChunks.Count
+        );
+
+        return Results.Ok(new
+        {
+            RulebookId = id,
+            FileName = rulebook.FileName,
+            TotalPages = extractedPages.Count,
+            TotalChunks = generatedChunks.Count,
+            Message = "Rulebook processed successfully."
+        });
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(
+            ex,
+            "Failed to process rulebook {RulebookId}",
+            id
+        );
+
+        return Results.Problem(
+            statusCode: StatusCodes.Status500InternalServerError,
+            title: "Rulebook processing failed."
+        );
+    }
+})
+.WithName("ProcessRulebook");
 
 
 var summaries = new[]

@@ -17,7 +17,7 @@ namespace RulebookBuddy.Api.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.4")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -77,6 +77,33 @@ namespace RulebookBuddy.Api.Data.Migrations
                     b.ToTable("Rulebooks");
                 });
 
+            modelBuilder.Entity("RulebookBuddy.Api.Models.RulebookChunk", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ChunkIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("PageNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RulebookId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RulebookId", "ChunkIndex")
+                        .IsUnique();
+
+                    b.ToTable("RulebookChunks");
+                });
+
             modelBuilder.Entity("RulebookBuddy.Api.Models.Rulebook", b =>
                 {
                     b.HasOne("RulebookBuddy.Api.Models.Game", "Game")
@@ -88,9 +115,25 @@ namespace RulebookBuddy.Api.Data.Migrations
                     b.Navigation("Game");
                 });
 
+            modelBuilder.Entity("RulebookBuddy.Api.Models.RulebookChunk", b =>
+                {
+                    b.HasOne("RulebookBuddy.Api.Models.Rulebook", "Rulebook")
+                        .WithMany("Chunks")
+                        .HasForeignKey("RulebookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Rulebook");
+                });
+
             modelBuilder.Entity("RulebookBuddy.Api.Models.Game", b =>
                 {
                     b.Navigation("Rulebooks");
+                });
+
+            modelBuilder.Entity("RulebookBuddy.Api.Models.Rulebook", b =>
+                {
+                    b.Navigation("Chunks");
                 });
 #pragma warning restore 612, 618
         }

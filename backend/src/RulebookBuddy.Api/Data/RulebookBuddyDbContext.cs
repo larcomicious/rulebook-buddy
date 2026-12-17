@@ -15,6 +15,8 @@ public class RulebookBuddyDbContext : DbContext
 
     public DbSet<Rulebook> Rulebooks => Set<Rulebook>();
 
+    public DbSet<RulebookChunk> RulebookChunks => Set<RulebookChunk>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -49,5 +51,34 @@ public class RulebookBuddyDbContext : DbContext
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<RulebookChunk>(entity =>
+        {
+            entity.HasKey(c => c.Id);
+
+            entity.Property(c => c.Content)
+                .IsRequired();
+
+            entity.Property(c => c.PageNumber)
+                .IsRequired();
+
+            entity.Property(c => c.ChunkIndex)
+                .IsRequired();
+
+            // Rulebook -> RulebookChunks (one-to-many)
+            entity.HasOne(c => c.Rulebook)
+                .WithMany(r => r.Chunks)
+                .HasForeignKey(c => c.RulebookId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // Efficient retrieval and ordering of chunks
+            entity.HasIndex(c => new
+            {
+                c.RulebookId,
+                c.ChunkIndex
+            }).IsUnique();
+        });
+
     }
 }
