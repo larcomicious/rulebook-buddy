@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
+using Pgvector;
 
 using RulebookBuddy.Api.Data;
 using RulebookBuddy.Api.Models;
@@ -605,6 +606,70 @@ app.MapPost("/api/embeddings/test", async (
     });
 })
 .WithName("TestEmbedding");
+
+app.MapPost("/api/rulebooks/{id:guid}/embed", async (
+    Guid id,
+    RulebookBuddyDbContext db,
+    IEmbeddingService embeddingService,
+    CancellationToken cancellationToken) =>
+{
+    // Check whether the rulebook exists.
+    var rulebookExists = await db.Rulebooks
+        .AnyAsync(r => r.Id == id, cancellationToken);
+
+    if (!rulebookExists)
+    {
+        return Results.NotFound(
+            new { message = "Rulebook not found." }
+        );
+    }
+
+    // Retrieve the rulebook's existing chunks.
+    var chunks = await db.RulebookChunks
+        .Where(c => c.RulebookId == id)
+        .OrderBy(c => c.ChunkIndex)
+        .ToListAsync(cancellationToken);
+
+    if (chunks.Count == 0)
+    {
+        return Results.BadRequest(
+            new { message = "This rulebook has no processed chunks." }
+        );
+    }
+
+    // Generate an embedding for each chunk.
+    foreach (var chunk in chunks)
+    {
+        var embedding = await embeddingService.GenerateEmbeddingAsync(
+            chunk.Content,
+            cancellationToken
+        );
+
+        // Ensure the embedding matches our database column dimensions.
+        if (embedding.Length != 768)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status500InternalServerError,
+                title: $"Expected 768 dimensions, but Ollama returned {embedding.Length}."
+                // detail = $"Expected 768 dimensions, but Ollama returned {embedding.Length}."
+            );
+        }
+
+        chunk.Embedding = new Vector(embedding);
+    }
+
+    // Save all generated embeddings.
+    await db.SaveChangesAsync(cancellationToken);
+
+    return Results.Ok(new
+    {
+        Message = "Embeddings generated successfully.",
+        RulebookId = id,
+        EmbeddedChunks = chunks.Count,
+        Dimensions = 768
+    });
+})
+.WithName("GenerateRulebookEmbeddings");
 
 
 var summaries = new[]
