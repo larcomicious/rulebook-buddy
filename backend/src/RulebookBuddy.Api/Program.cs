@@ -125,6 +125,56 @@ app.MapGet("/api/games/{id:guid}", async (Guid id, RulebookBuddyDbContext db) =>
 })
 .WithName("GetGameById");
 
+// Get all rulebooks belonging to a game
+app.MapGet("/api/games/{gameId:guid}/rulebooks", async (Guid gameId, RulebookBuddyDbContext db) =>
+{
+    // Check whether the parent game exists
+    var gameExists = await db.Games
+        .AnyAsync(g => g.Id == gameId);
+
+    if (!gameExists)
+    {
+        return Results.NotFound("Game not found.");
+    }
+
+    var rulebooks = await db.Rulebooks
+        .AsNoTracking()
+        .Where(r => r.GameId == gameId)
+        .OrderByDescending(r => r.UploadedAt)
+        .Select(r => new
+        {
+            r.Id,
+            r.GameId,
+            r.FileName,
+            r.UploadedAt
+        })
+        .ToListAsync();
+
+    return Results.Ok(rulebooks);
+})
+.WithName("GetGameRulebooks");
+
+// Get a specific rulebook
+app.MapGet("/api/rulebooks/{id:guid}", async (Guid id, RulebookBuddyDbContext db) =>
+{
+    var rulebook = await db.Rulebooks
+        .AsNoTracking()
+        .Where(r => r.Id == id)
+        .Select(r => new
+        {
+            r.Id,
+            r.GameId,
+            r.FileName,
+            r.UploadedAt
+        })
+        .FirstOrDefaultAsync();
+
+    return rulebook is null
+        ? Results.NotFound("Rulebook not found.")
+        : Results.Ok(rulebook);
+})
+.WithName("GetRulebookById");
+
 var summaries = new[]
 {
     "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
