@@ -25,3 +25,6 @@ data/rulebooks/*
 # OS-generated files
 .DS_Store
 Thumbs.db
+
+# Uploaded rulebook files
+backend/src/RulebookBuddy.Api/Storage/

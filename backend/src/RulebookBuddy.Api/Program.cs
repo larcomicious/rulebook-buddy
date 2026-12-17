@@ -1,9 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Mvc;
+
 using RulebookBuddy.Api.Data;
 using RulebookBuddy.Api.Models;
 using RulebookBuddy.Api.Models.Requests;
+using RulebookBuddy.Api.Services;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,10 +17,13 @@ builder.Services.AddDbContext<RulebookBuddyDbContext>(options =>
         builder.Configuration.GetConnectionString("DefaultConnection")
     )
 );
+// Register file storage service
+builder.Services.AddScoped<RulebookStorageService>();
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
@@ -25,6 +31,13 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint(
+            "/openapi/v1.json",
+            "Rulebook Buddy API v1"
+        );
+    });
 }
 
 app.UseHttpsRedirection();
@@ -174,6 +187,106 @@ app.MapGet("/api/rulebooks/{id:guid}", async (Guid id, RulebookBuddyDbContext db
         : Results.Ok(rulebook);
 })
 .WithName("GetRulebookById");
+
+// Upload a rulebook PDF for a game
+app.MapPost("/api/games/{gameId:guid}/rulebooks", async (
+    [FromRoute] Guid gameId,
+    IFormFile file,
+    RulebookBuddyDbContext db,
+    RulebookStorageService storage,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    // Check whether the game exists.
+    var gameExists = await db.Games
+        .AnyAsync(g => g.Id == gameId, cancellationToken);
+
+    if (!gameExists)
+    {
+        return Results.NotFound(
+            new { message = "Game not found." }
+        );
+    }
+
+    // Save the uploaded PDF.
+    string filePath;
+
+    try
+    {
+        filePath = await storage.SaveAsync(file, cancellationToken);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(
+            new { message = ex.Message }
+        );
+    }
+
+    // Preserve the original filename for display.
+    var fileName = Path.GetFileName(
+        file.FileName.Replace('\\', '/')
+    );
+
+    if (string.IsNullOrWhiteSpace(fileName))
+    {
+        fileName = "rulebook.pdf";
+    }
+
+    if (fileName.Length > 255)
+    {
+        fileName = fileName[..255];
+    }
+
+    // Create the database record.
+    var rulebook = new Rulebook
+    {
+        Id = Guid.NewGuid(),
+        GameId = gameId,
+        FileName = fileName,
+        FilePath = filePath
+    };
+
+    db.Rulebooks.Add(rulebook);
+
+    try
+    {
+        await db.SaveChangesAsync(cancellationToken);
+    }
+    catch
+    {
+        // Database insertion failed. Attempt to remove the uploaded file.
+        try
+        {
+            storage.Delete(filePath);
+        }
+        catch (Exception cleanupException)
+        {
+            logger.LogError(
+                cleanupException,
+                "Failed to clean up uploaded rulebook file at {FilePath}",
+                filePath
+            );
+        }
+
+        throw;
+    }
+
+    // Return the newly created rulebook.
+    return Results.CreatedAtRoute(
+        "GetRulebookById",
+        new { id = rulebook.Id },
+        new
+        {
+            rulebook.Id,
+            rulebook.GameId,
+            rulebook.FileName,
+            rulebook.UploadedAt
+        }
+    );
+})
+.WithName("UploadRulebook")
+.Accepts<IFormFile>("multipart/form-data")
+.DisableAntiforgery();
 
 var summaries = new[]
 {
