@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Pgvector.EntityFrameworkCore;
 using RulebookBuddy.Api.Models;
 
 namespace RulebookBuddy.Api.Data;
@@ -20,6 +21,8 @@ public class RulebookBuddyDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.HasPostgresExtension("vector");
 
         modelBuilder.Entity<Game>(entity =>
         {
@@ -64,6 +67,8 @@ public class RulebookBuddyDbContext : DbContext
 
             entity.Property(c => c.ChunkIndex)
                 .IsRequired();
+            
+            entity.Property(c => c.Embedding).HasColumnType("vector(768)");
 
             // Rulebook -> RulebookChunks (one-to-many)
             entity.HasOne(c => c.Rulebook)

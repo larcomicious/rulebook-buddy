@@ -15,9 +15,11 @@ var builder = WebApplication.CreateBuilder(args);
 // Register database
 builder.Services.AddDbContext<RulebookBuddyDbContext>(options =>
     options.UseNpgsql(
-        builder.Configuration.GetConnectionString("DefaultConnection")
+        builder.Configuration.GetConnectionString("DefaultConnection"),
+        npgsqlOptions => npgsqlOptions.UseVector()
     )
 );
+
 // Register file storage service
 builder.Services.AddScoped<RulebookStorageService>();
 
