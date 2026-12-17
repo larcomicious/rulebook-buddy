@@ -1,0 +1,8 @@
+namespace RulebookBuddy.Api.Models.Requests;
+
+public class SearchRulebookRequest
+{
+    public string Query { get; set; } = string.Empty;
+
+    public int Limit { get; set; } = 5;
+}

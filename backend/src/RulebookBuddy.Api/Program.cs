@@ -2,13 +2,15 @@ using System.ComponentModel.DataAnnotations;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
-using Pgvector;
 
 using RulebookBuddy.Api.Data;
 using RulebookBuddy.Api.Models;
 using RulebookBuddy.Api.Models.Requests;
 using RulebookBuddy.Api.Services;
 using RulebookBuddy.Api.Configuration;
+
+using Pgvector;
+using Pgvector.EntityFrameworkCore;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -670,6 +672,83 @@ app.MapPost("/api/rulebooks/{id:guid}/embed", async (
     });
 })
 .WithName("GenerateRulebookEmbeddings");
+
+app.MapPost("/api/rulebooks/{id:guid}/search", async (
+    Guid id,
+    [FromBody] SearchRulebookRequest request,
+    RulebookBuddyDbContext db,
+    IEmbeddingService embeddingService,
+    CancellationToken cancellationToken) =>
+{
+    // Validate the search query.
+    if (string.IsNullOrWhiteSpace(request.Query))
+    {
+        return Results.BadRequest(
+            new { message = "Search query cannot be empty." }
+        );
+    }
+
+    // Validate the result limit.
+    if (request.Limit < 1 || request.Limit > 20)
+    {
+        return Results.BadRequest(
+            new { message = "Limit must be between 1 and 20." }
+        );
+    }
+
+    // Check whether the rulebook exists.
+    var rulebookExists = await db.Rulebooks
+        .AnyAsync(r => r.Id == id, cancellationToken);
+
+    if (!rulebookExists)
+    {
+        return Results.NotFound(
+            new { message = "Rulebook not found." }
+        );
+    }
+
+    // Generate an embedding for the user's question.
+    var queryEmbedding = await embeddingService.GenerateEmbeddingAsync(
+        request.Query,
+        cancellationToken
+    );
+
+    if (queryEmbedding.Length != 768)
+    {
+        return Results.Problem(
+            statusCode: StatusCodes.Status500InternalServerError,
+            title: "The generated query embedding has an unexpected dimension."
+        );
+    }
+
+    var queryVector = new Vector(queryEmbedding);
+
+    // Find the closest matching chunks.
+    var results = await db.RulebookChunks
+        .Where(c =>
+            c.RulebookId == id &&
+            c.Embedding != null
+        )
+        .OrderBy(c => c.Embedding!.CosineDistance(queryVector))
+        .Take(request.Limit)
+        .Select(c => new
+        {
+            c.PageNumber,
+            c.ChunkIndex,
+            c.Content,
+            Distance = c.Embedding!.CosineDistance(queryVector)
+        })
+        .ToListAsync(cancellationToken);
+
+    return Results.Ok(new
+    {
+        Query = request.Query,
+        ResultCount = results.Count,
+        Results = results
+    });
+})
+.WithName("SearchRulebookChunks");
+
 
 
 var summaries = new[]
