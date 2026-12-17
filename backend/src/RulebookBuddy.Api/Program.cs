@@ -20,6 +20,9 @@ builder.Services.AddDbContext<RulebookBuddyDbContext>(options =>
 // Register file storage service
 builder.Services.AddScoped<RulebookStorageService>();
 
+// Register PDF text extraction service
+builder.Services.AddScoped<PdfTextExtractionService>();
+
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
@@ -357,6 +360,90 @@ app.MapGet("/api/rulebooks/{id:guid}/download", async (
 })
 .WithName("DownloadRulebook");
 
+
+// Extract text from a specific rulebook (temporary diagnostic endpoint)
+app.MapGet("/api/rulebooks/{id:guid}/extract", async (
+    Guid id,
+    RulebookBuddyDbContext db,
+    RulebookStorageService storage,
+    PdfTextExtractionService extractionService,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    // Look up the rulebook metadata.
+    var rulebook = await db.Rulebooks
+        .AsNoTracking()
+        .Where(r => r.Id == id)
+        .Select(r => new
+        {
+            r.FileName,
+            r.FilePath
+        })
+        .FirstOrDefaultAsync(cancellationToken);
+
+    if (rulebook is null)
+    {
+        return Results.NotFound(
+            new { message = "Rulebook not found." }
+        );
+    }
+
+    // Resolve the physical file path.
+    string physicalPath;
+
+    try
+    {
+        physicalPath = storage.GetPhysicalPath(rulebook.FilePath);
+    }
+    catch (ArgumentException ex)
+    {
+        logger.LogError(
+            ex,
+            "Invalid storage path for rulebook {RulebookId}",
+            id
+        );
+
+        return Results.Problem(
+            statusCode: StatusCodes.Status500InternalServerError,
+            title: "Invalid rulebook storage path."
+        );
+    }
+
+    // Check whether the PDF exists.
+    if (!File.Exists(physicalPath))
+    {
+        return Results.NotFound(
+            new { message = "Stored rulebook file was not found." }
+        );
+    }
+
+    try
+    {
+        // Extract text from every PDF page.
+        var extractedPages = extractionService.ExtractPages(physicalPath);
+
+        return Results.Ok(new
+        {
+            rulebook.FileName,
+            TotalPages = extractedPages.Count,
+            Pages = extractedPages
+        });
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(
+            ex,
+            "Failed to extract text from rulebook {RulebookId}",
+            id
+        );
+
+        return Results.Problem(
+            statusCode: StatusCodes.Status500InternalServerError,
+            title: "PDF text extraction failed."
+        );
+    }
+})
+.WithName("ExtractRulebookText");
 
 
 
