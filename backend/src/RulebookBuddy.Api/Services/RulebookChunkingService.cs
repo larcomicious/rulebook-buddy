@@ -3,8 +3,8 @@ namespace RulebookBuddy.Api.Services;
 
 public class RulebookChunkingService
 {
-    private const int ChunkSize = 500;
-    private const int ChunkOverlap = 75;
+    private const int ChunkSize = 250;
+    private const int ChunkOverlap = 40;
 
     public IReadOnlyList<GeneratedRulebookChunk> CreateChunks(
         IReadOnlyList<ExtractedPdfPage> pages)
