@@ -47,6 +47,51 @@ namespace RulebookBuddy.Api.Data.Migrations
 
                     b.ToTable("Games");
                 });
+
+            modelBuilder.Entity("RulebookBuddy.Api.Models.Rulebook", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("FilePath")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("GameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameId");
+
+                    b.ToTable("Rulebooks");
+                });
+
+            modelBuilder.Entity("RulebookBuddy.Api.Models.Rulebook", b =>
+                {
+                    b.HasOne("RulebookBuddy.Api.Models.Game", "Game")
+                        .WithMany("Rulebooks")
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Game");
+                });
+
+            modelBuilder.Entity("RulebookBuddy.Api.Models.Game", b =>
+                {
+                    b.Navigation("Rulebooks");
+                });
 #pragma warning restore 612, 618
         }
     }

@@ -13,6 +13,8 @@ public class RulebookBuddyDbContext : DbContext
 
     public DbSet<Game> Games => Set<Game>();
 
+    public DbSet<Rulebook> Rulebooks => Set<Rulebook>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -28,6 +30,24 @@ public class RulebookBuddyDbContext : DbContext
             entity.Property(g => g.CreatedAt).IsRequired();
 
             entity.HasIndex(g => g.Name).IsUnique();
+        });
+
+        modelBuilder.Entity<Rulebook>(entity =>
+        {
+            entity.HasKey(r => r.Id);
+
+            entity.Property(r => r.FileName).IsRequired().HasMaxLength(255);
+
+            entity.Property(r => r.FilePath).IsRequired().HasMaxLength(1000);
+
+            entity.Property(r => r.UploadedAt).IsRequired();
+            
+            // Game -> Rulebooks (one-to-many)
+            entity.HasOne(r => r.Game)
+                .WithMany(g => g.Rulebooks)
+                .HasForeignKey(r => r.GameId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
