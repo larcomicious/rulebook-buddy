@@ -65,6 +65,9 @@ builder.Services.AddHttpClient<IAnswerGenerationService, OllamaAnswerGenerationS
     }
 );
 
+// Register rulebook processing service
+builder.Services.AddScoped<RulebookProcessingService>();
+
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -235,104 +238,104 @@ app.MapGet("/api/rulebooks/{id:guid}", async (Guid id, RulebookBuddyDbContext db
 .WithName("GetRulebookById");
 
 // Upload a rulebook PDF for a game
-app.MapPost("/api/games/{gameId:guid}/rulebooks", async (
-    [FromRoute] Guid gameId,
-    IFormFile file,
-    RulebookBuddyDbContext db,
-    RulebookStorageService storage,
-    ILogger<Program> logger,
-    CancellationToken cancellationToken) =>
-{
-    // Check whether the game exists.
-    var gameExists = await db.Games
-        .AnyAsync(g => g.Id == gameId, cancellationToken);
+// app.MapPost("/api/games/{gameId:guid}/rulebooks", async (
+//     [FromRoute] Guid gameId,
+//     IFormFile file,
+//     RulebookBuddyDbContext db,
+//     RulebookStorageService storage,
+//     ILogger<Program> logger,
+//     CancellationToken cancellationToken) =>
+// {
+//     // Check whether the game exists.
+//     var gameExists = await db.Games
+//         .AnyAsync(g => g.Id == gameId, cancellationToken);
 
-    if (!gameExists)
-    {
-        return Results.NotFound(
-            new { message = "Game not found." }
-        );
-    }
+//     if (!gameExists)
+//     {
+//         return Results.NotFound(
+//             new { message = "Game not found." }
+//         );
+//     }
 
-    // Save the uploaded PDF.
-    string filePath;
+//     // Save the uploaded PDF.
+//     string filePath;
 
-    try
-    {
-        filePath = await storage.SaveAsync(file, cancellationToken);
-    }
-    catch (ArgumentException ex)
-    {
-        return Results.BadRequest(
-            new { message = ex.Message }
-        );
-    }
+//     try
+//     {
+//         filePath = await storage.SaveAsync(file, cancellationToken);
+//     }
+//     catch (ArgumentException ex)
+//     {
+//         return Results.BadRequest(
+//             new { message = ex.Message }
+//         );
+//     }
 
-    // Preserve the original filename for display.
-    var fileName = Path.GetFileName(
-        file.FileName.Replace('\\', '/')
-    );
+//     // Preserve the original filename for display.
+//     var fileName = Path.GetFileName(
+//         file.FileName.Replace('\\', '/')
+//     );
 
-    if (string.IsNullOrWhiteSpace(fileName))
-    {
-        fileName = "rulebook.pdf";
-    }
+//     if (string.IsNullOrWhiteSpace(fileName))
+//     {
+//         fileName = "rulebook.pdf";
+//     }
 
-    if (fileName.Length > 255)
-    {
-        fileName = fileName[..255];
-    }
+//     if (fileName.Length > 255)
+//     {
+//         fileName = fileName[..255];
+//     }
 
-    // Create the database record.
-    var rulebook = new Rulebook
-    {
-        Id = Guid.NewGuid(),
-        GameId = gameId,
-        FileName = fileName,
-        FilePath = filePath
-    };
+//     // Create the database record.
+//     var rulebook = new Rulebook
+//     {
+//         Id = Guid.NewGuid(),
+//         GameId = gameId,
+//         FileName = fileName,
+//         FilePath = filePath
+//     };
 
-    db.Rulebooks.Add(rulebook);
+//     db.Rulebooks.Add(rulebook);
 
-    try
-    {
-        await db.SaveChangesAsync(cancellationToken);
-    }
-    catch
-    {
-        // Database insertion failed. Attempt to remove the uploaded file.
-        try
-        {
-            storage.Delete(filePath);
-        }
-        catch (Exception cleanupException)
-        {
-            logger.LogError(
-                cleanupException,
-                "Failed to clean up uploaded rulebook file at {FilePath}",
-                filePath
-            );
-        }
+//     try
+//     {
+//         await db.SaveChangesAsync(cancellationToken);
+//     }
+//     catch
+//     {
+//         // Database insertion failed. Attempt to remove the uploaded file.
+//         try
+//         {
+//             storage.Delete(filePath);
+//         }
+//         catch (Exception cleanupException)
+//         {
+//             logger.LogError(
+//                 cleanupException,
+//                 "Failed to clean up uploaded rulebook file at {FilePath}",
+//                 filePath
+//             );
+//         }
 
-        throw;
-    }
+//         throw;
+//     }
 
-    // Return the newly created rulebook.
-    return Results.CreatedAtRoute(
-        "GetRulebookById",
-        new { id = rulebook.Id },
-        new
-        {
-            rulebook.Id,
-            rulebook.GameId,
-            rulebook.FileName,
-            rulebook.UploadedAt
-        }
-    );
-})
-.WithName("UploadRulebook")
-.Accepts<IFormFile>("multipart/form-data")
-.DisableAntiforgery();
+//     // Return the newly created rulebook.
+//     return Results.CreatedAtRoute(
+//         "GetRulebookById",
+//         new { id = rulebook.Id },
+//         new
+//         {
+//             rulebook.Id,
+//             rulebook.GameId,
+//             rulebook.FileName,
+//             rulebook.UploadedAt
+//         }
+//     );
+// })
+// .WithName("UploadRulebook")
+// .Accepts<IFormFile>("multipart/form-data")
+// .DisableAntiforgery();
 
 // Download a specific rulebook PDF
 app.MapGet("/api/rulebooks/{id:guid}/download", async (
@@ -926,35 +929,170 @@ app.MapPost("/api/rulebooks/{id:guid}/ask", async (
 .WithName("AskRulebook");
 
 
-
-// Testing Ollama answer generation
-app.MapPost("/api/generation/test", async (
-    [FromBody] TestGenerationRequest request,
-    IAnswerGenerationService answerGenerationService,
+// Upload and automatically process a rulebook PDF
+app.MapPost("/api/games/{gameId:guid}/rulebooks", async (
+    [FromRoute] Guid gameId,
+    IFormFile file,
+    RulebookBuddyDbContext db,
+    RulebookStorageService storage,
+    [FromServices] RulebookProcessingService processingService,
+    ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
-    // Validate the prompts.
-    if (string.IsNullOrWhiteSpace(request.SystemPrompt) ||
-        string.IsNullOrWhiteSpace(request.UserPrompt))
+    // Check whether the game exists.
+    var gameExists = await db.Games
+        .AnyAsync(g => g.Id == gameId, cancellationToken);
+
+    if (!gameExists)
     {
-        return Results.BadRequest(
-            new { message = "System prompt and user prompt cannot be empty." }
+        return Results.NotFound(
+            new { message = "Game not found." }
         );
     }
 
-    // Generate an answer using Ollama.
-    var answer = await answerGenerationService.GenerateAnswerAsync(
-        request.SystemPrompt,
-        request.UserPrompt,
-        cancellationToken
+    // Save the uploaded PDF.
+    string filePath;
+
+    try
+    {
+        filePath = await storage.SaveAsync(file, cancellationToken);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(
+            new { message = ex.Message }
+        );
+    }
+
+    // Preserve the original filename for display.
+    var fileName = Path.GetFileName(
+        file.FileName.Replace('\\', '/')
     );
 
-    return Results.Ok(new
+    if (string.IsNullOrWhiteSpace(fileName))
     {
-        Answer = answer
-    });
+        fileName = "rulebook.pdf";
+    }
+
+    if (fileName.Length > 255)
+    {
+        fileName = fileName[..255];
+    }
+
+    // Create the database record.
+    var rulebook = new Rulebook
+    {
+        Id = Guid.NewGuid(),
+        GameId = gameId,
+        FileName = fileName,
+        FilePath = filePath
+    };
+
+    db.Rulebooks.Add(rulebook);
+
+    try
+    {
+        await db.SaveChangesAsync(cancellationToken);
+    }
+    catch
+    {
+        // Database insertion failed. Remove the uploaded file.
+        try
+        {
+            storage.Delete(filePath);
+        }
+        catch (Exception cleanupException)
+        {
+            logger.LogError(
+                cleanupException,
+                "Failed to clean up uploaded file at {FilePath}",
+                filePath
+            );
+        }
+
+        throw;
+    }
+
+    // Automatically extract, chunk, and embed the rulebook.
+    RulebookProcessingResult processingResult;
+
+    try
+    {
+        processingResult = await processingService.ProcessAsync(
+            rulebook.Id,
+            cancellationToken
+        );
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(
+            ex,
+            "Failed to process uploaded rulebook {RulebookId}",
+            rulebook.Id
+        );
+
+        return Results.Problem(
+            statusCode: StatusCodes.Status500InternalServerError,
+            title: "Rulebook uploaded, but processing failed.",
+            detail: $"The rulebook was saved with ID {rulebook.Id}. " +
+                    "You can retry processing it using the processing endpoint."
+        );
+    }
+
+    // Return the newly created and processed rulebook.
+    return Results.CreatedAtRoute(
+        "GetRulebookById",
+        new { id = rulebook.Id },
+        new
+        {
+            rulebook.Id,
+            rulebook.GameId,
+            rulebook.FileName,
+            rulebook.UploadedAt,
+            Processing = new
+            {
+                Status = "Ready",
+                processingResult.TotalPages,
+                processingResult.TotalChunks,
+                processingResult.EmbeddingDimensions
+            }
+        }
+    );
 })
-.WithName("TestAnswerGeneration");
+.WithName("UploadRulebook")
+.Accepts<IFormFile>("multipart/form-data")
+.DisableAntiforgery();
+
+
+
+// Testing Ollama answer generation
+// app.MapPost("/api/generation/test", async (
+//     [FromBody] TestGenerationRequest request,
+//     IAnswerGenerationService answerGenerationService,
+//     CancellationToken cancellationToken) =>
+// {
+//     // Validate the prompts.
+//     if (string.IsNullOrWhiteSpace(request.SystemPrompt) ||
+//         string.IsNullOrWhiteSpace(request.UserPrompt))
+//     {
+//         return Results.BadRequest(
+//             new { message = "System prompt and user prompt cannot be empty." }
+//         );
+//     }
+
+//     // Generate an answer using Ollama.
+//     var answer = await answerGenerationService.GenerateAnswerAsync(
+//         request.SystemPrompt,
+//         request.UserPrompt,
+//         cancellationToken
+//     );
+
+//     return Results.Ok(new
+//     {
+//         Answer = answer
+//     });
+// })
+// .WithName("TestAnswerGeneration");
 
 
 var summaries = new[]
